@@ -20,6 +20,9 @@ check('Quad to Gates is ~390 m', m > 360 && m < 420, m.toFixed(0));
 check('zero distance is 1 min, never 0', N.minutes(0) === 1);
 check('800 m is 14 min (1.40 detour at 80 m/min)', N.minutes(800) === 14, N.minutes(800));
 check('label switches to km past 2 km', N.label(2500) === '2.5 km' && N.label(400) === '7 min walk', N.label(400));
+// 2450 m, not 2500: a metre is exactly 1/1000 km, and only a value this close to a tenth's
+// edge tells the right divisor from a near miss (2450/1001 would read '2.4 km').
+check('km is metres over 1000, to the tenth', N.label(2450) === '2.5 km', N.label(2450));
 
 console.log('\n2. order');
 const places = { Near: [37.4300, -122.1733], Far: [37.4235, -122.1660], Same: [37.4300, -122.1733] };
