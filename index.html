@@ -37,10 +37,18 @@ h1{font-size:24px;margin:4px 0 2px}h1 .red{color:var(--accent)}
 .controls button{font:inherit;padding:7px 11px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
 .controls button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 ul{list-style:none;margin:0;padding:0}
-li{display:flex;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);
-  border-radius:8px;padding:8px 11px;margin:4px 0}
+li{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:4px 0}
+li summary{display:flex;justify-content:space-between;gap:10px;padding:8px 11px;cursor:pointer;list-style:none}
+li summary::-webkit-details-marker{display:none}
+li summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
+ol.day{list-style:none;margin:0;padding:2px 11px 9px;border-top:1px solid var(--line);font-size:13px}
+ol.day li{display:flex;justify-content:space-between;gap:10px;border:0;margin:0;padding:3px 0;background:none}
+ol.day .t{color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+ol.day .b,ol.day .f{text-align:right}
+ol.day .f{color:var(--free)}ol.day .b{color:var(--ink-2)}
+ol.day .here{font-weight:600}ol.day .here .t{color:var(--ink)}
 li .room{font-weight:600}li .what{color:var(--ink-2);font-size:13px;text-align:right}
-li.free .state{color:var(--free)}li.soon .state{color:var(--soon)}li.busy{opacity:.65}li.busy .state{color:var(--busy)}
+li.free .state{color:var(--free)}li.soon .state{color:var(--soon)}li.busy>details>summary{opacity:.65}li.busy .state{color:var(--busy)}
 .state{font-weight:600;font-size:13px}
 footer{color:var(--ink-2);font-size:12px;margin:22px 0 8px;line-height:1.5}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
@@ -62,12 +70,19 @@ footer a{color:var(--accent)}
       <option value="free">Free now</option>
       <option value="all">All rooms</option>
     </select>
+    <select id="for" aria-label="Free for at least">
+      <option value="0">Any length</option>
+      <option value="60">Free 1 h+</option>
+      <option value="120">Free 2 h+</option>
+      <option value="180">Free 3 h+</option>
+    </select>
     <button type="button" id="near" aria-pressed="false">Near me</button>
   </div>
   <div class="summary" id="summary"></div>
   <div class="sr-only" id="said" role="status"></div>
   <div id="list"></div>
   <footer>
+    Tap a room to see its whole day.
     “Free” means no class is scheduled in the room according to
     <a href="https://explorecourses.stanford.edu/">ExploreCourses</a>. It cannot see exams, events,
     review sessions, holidays or locked doors, so treat it as a good bet, not a booking.
@@ -159,8 +174,10 @@ footer a{color:var(--accent)}
     rows.forEach((r) => counts[r.state]++);
     if (q) rows = rows.filter((r) => r.room.toLowerCase().includes(q));
     if ($("show").value === "free") rows = rows.filter((r) => r.state !== "busy");
+    const need = Number($("for").value);
+    if (need) rows = rows.filter((r) => RoomsLogic.freeMinutes(r, at) >= need);
     $("summary").textContent = `${counts.free} free, ${counts.soon} with a class soon, ${counts.busy} in use` +
-      (q || $("show").value === "free" ? ` · showing ${rows.length}` : "") +
+      (q || need || $("show").value === "free" ? ` · showing ${rows.length}` : "") +
       (off ? `. No classes today (${off}, per the registrar), so every room shows free; many buildings may be locked.`
         : weekend ? ". No classes meet on weekends, so almost everything shows free; many buildings may be locked."
         // a class day after its last class read "346 free" with no caveat at 11 pm (live audit, 2026-10-26)
@@ -181,10 +198,28 @@ footer a{color:var(--accent)}
     $("list").innerHTML = blds.map(([b, rs, m]) => `<div class="bldg" role="heading" aria-level="2">${esc(b)}${walk(b, m)}</div><ul>` + rs.map((r) => {
       const state = r.state === "busy" ? `In use ${RoomsLogic.untilLabel(r.until)}` : `Free ${RoomsLogic.untilLabel(r.until)}`;
       const what = r.state === "busy" ? esc(r.course) : r.course ? `then ${esc(r.course)}` : "";
-      return `<li class="${r.state}"><span><span class="room">${esc(r.room)}</span><br><span class="state">${state}</span></span><span class="what">${what}</span></li>`;
+      const open = opened.has(r.room);
+      return `<li class="${r.state}"><details data-room="${esc(r.room)}"${open ? " open" : ""}><summary><span><span class="room">${esc(r.room)}</span><br><span class="state">${state}</span></span><span class="what">${what}</span></summary>${open ? dayList(r.room, at) : ""}</details></li>`;
     }).join("") + "</ul>").join("") || `<p class="summary">No rooms match.</p>`;
   }
-  ["q", "when", "show"].forEach((id) => $(id).addEventListener("input", () => render(true)));
+  // Tap a room for its whole day. Which rooms are open survives the minute redraw.
+  const opened = new Set();
+  const clockLabel = (hhmm) => RoomsLogic.untilLabel(hhmm).replace("until ", "");
+  function dayList(room, at) {
+    const T = RoomsLogic.pickTerm(data, at), min = RoomsLogic.campusNow(at).min;
+    const toM = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3));
+    return `<ol class="day" aria-label="${esc(room)} today">` + RoomsLogic.roomDay(T.meetings, room, at, T.noClass).map((x) => {
+      const here = toM(x.from) <= min && min < toM(x.to);
+      const what = x.state === "busy" ? esc(x.courses.join(", ")) : "Free";
+      return `<li class="${here ? "here" : ""}"><span class="t">${clockLabel(x.from)} – ${clockLabel(x.to)}${here ? ($("when").value === "now" ? " · now" : " · then") : ""}</span><span class="${x.state === "busy" ? "b" : "f"}">${what}</span></li>`;
+    }).join("") + "</ol>";
+  }
+  $("list").addEventListener("toggle", (e) => {
+    const d = e.target, room = d.dataset && d.dataset.room;
+    if (!room) return;
+    if (d.open) { opened.add(room); if (!d.querySelector("ol.day")) draw(); } else opened.delete(room);
+  }, true);
+  ["q", "when", "show", "for"].forEach((id) => $(id).addEventListener("input", () => render(true)));
   // A backgrounded or frozen tab keeps its last paint, and the interval does not fire
   // while it is frozen. Measured live 2026-10-26: a page painted on Sunday still read
   // "No classes meet on weekends" after the clock reached Monday 3am. Re-render on the

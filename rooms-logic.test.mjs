@@ -273,6 +273,50 @@ check('free rooms tied on time list in number order: 120-59 before 120-101, B3 b
 check('byName puts Building 20 between Building 9 and Building 160',
   ['Building 160', 'Building 20', 'Building 9', 'Building 100'].sort(R.byName).join() === 'Building 9,Building 20,Building 100,Building 160');
 
+console.log('\n12. a room\'s whole day');
+const seg = (d) => d.map((x) => `${x.from}-${x.to} ${x.state}${x.courses ? ' ' + x.courses.join('+') : ''}`).join(' | ');
+// Listed out of order, with an overlap (B and C) and a back-to-back pair (D then E).
+const DAY = [
+  mt('Hewlett 200', ['Tuesday'], '15:00', '16:20', 'D 1'),
+  mt('Hewlett 200', ['Tuesday'], '10:30', '11:50', 'A 1'),
+  mt('Hewlett 200', ['Tuesday'], '13:30', '14:20', 'B 1'),
+  mt('Hewlett 200', ['Tuesday'], '16:20', '17:00', 'E 1'),
+  mt('Hewlett 200', ['Tuesday'], '14:00', '14:50', 'C 1'),
+  mt('Hewlett 200', ['Monday'], '09:00', '10:00', 'MON 1'),
+  mt('Other 1', ['Tuesday'], '08:00', '20:00', 'OTHER 1'),
+];
+check('bookings sort, overlaps and back-to-back classes merge, gaps between are free',
+  seg(R.roomDay(DAY, 'Hewlett 200', at('11:00'))) ===
+  '08:00-10:30 free | 10:30-11:50 busy A 1 | 11:50-13:30 free | 13:30-14:50 busy B 1+C 1 | 14:50-15:00 free | 15:00-17:00 busy D 1+E 1 | 17:00-22:00 free',
+  seg(R.roomDay(DAY, 'Hewlett 200', at('11:00'))));
+check('another day\'s classes and another room\'s are not this room\'s day',
+  seg(R.roomDay(DAY, 'Hewlett 200', at('11:00', '2026-10-26'))) === '08:00-09:00 free | 09:00-10:00 busy MON 1 | 10:00-22:00 free',
+  seg(R.roomDay(DAY, 'Hewlett 200', at('11:00', '2026-10-26'))));
+check('a room with nothing booked today is one free stretch, 8 am to 10 pm',
+  seg(R.roomDay(DAY, 'Hewlett 200', at('11:00', '2026-10-28'))) === '08:00-22:00 free');
+check('a no-class day clears the bookings',
+  seg(R.roomDay(DAY, 'Hewlett 200', at('11:00'), { '2026-10-27': 'Recess' })) === '08:00-22:00 free');
+const edge = [mt('Early 1', ['Tuesday'], '07:30', '08:20', 'DAWN 1'), mt('Early 1', ['Tuesday'], '21:00', '22:30', 'LATE 1'),
+  mt('Late 2', ['Tuesday'], '20:00', '22:00', 'EVE 1')];
+check('a class before 8 or past 10 widens the day rather than being cut',
+  seg(R.roomDay(edge, 'Early 1', at('11:00'))) === '07:30-08:20 busy DAWN 1 | 08:20-21:00 free | 21:00-22:30 busy LATE 1',
+  seg(R.roomDay(edge, 'Early 1', at('11:00'))));
+check('a class ending exactly at 10 pm leaves no zero-length free tail',
+  seg(R.roomDay(edge, 'Late 2', at('11:00'))) === '08:00-20:00 free | 20:00-22:00 busy EVE 1');
+check('a name that is no room has no day', R.roomDay(M, 'Departmental Room', at('11:00')).length === 0
+  && R.roomDay(M, 'Nowhere 9', at('11:00')).length === 0);
+check('the same course twice in one stretch is named once',
+  seg(R.roomDay([mt('Dup 1', ['Tuesday'], '10:00', '11:00', 'X 2'), mt('Dup 1', ['Tuesday'], '10:30', '11:30', 'X 2')], 'Dup 1', at('09:00'))) ===
+  '08:00-10:00 free | 10:00-11:30 busy X 2 | 11:30-22:00 free');
+
+console.log('\n13. how long a room stays free');
+s = R.status(DAY, at('11:55'));
+check('free until the next class: 11:55 to 13:30 is 95 minutes', R.freeMinutes(row(s, 'Hewlett 200'), at('11:55')) === 95);
+check('a busy room is free for 0', R.freeMinutes(row(R.status(DAY, at('11:00')), 'Hewlett 200'), at('11:00')) === 0);
+check('nothing else today counts to midnight: 17:00 is 7 h', R.freeMinutes(row(R.status(DAY, at('17:00')), 'Hewlett 200'), at('17:00')) === 420);
+check('a soon row still counts its minutes', (() => { const r = row(R.status(DAY, at('13:10')), 'Hewlett 200');
+  return r.state === 'soon' && R.freeMinutes(r, at('13:10')) === 20; })());
+
 /* The 10 mutants still surviving are equivalent, and were checked rather than waved
  * through. rank free 0->1 and busy 2->3, and both literals in `24 * 60`, leave the
  * order in section 11 byte-identical — the gaps between ranks and the size of the
