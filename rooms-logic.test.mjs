@@ -303,6 +303,14 @@ check('a class before 8 or past 10 widens the day rather than being cut',
   seg(R.roomDay(edge, 'Early 1', at('11:00'))));
 check('a class ending exactly at 10 pm leaves no zero-length free tail',
   seg(R.roomDay(edge, 'Late 2', at('11:00'))) === '08:00-20:00 free | 20:00-22:00 busy EVE 1');
+// The twin of the line above, at the other end of the day, and it was NOT covered until
+// 2026-12-05: `b.s > t` with t still at DAY_FROM. A class starting exactly at 08:00 is the
+// only way b.s === t can arise -- back-to-back bookings merge before this loop -- and 40
+// meetings in data/meetings.json do, across 28 room-and-weekday combinations. With `>=` the
+// strip opens on a zero-minute "08:00-08:00 free" the page would draw as a list item.
+check('a class starting exactly at 8 am leaves no zero-length free head',
+  seg(R.roomDay(DAY, 'Other 1', at('11:00'))) === '08:00-20:00 busy OTHER 1 | 20:00-22:00 free',
+  seg(R.roomDay(DAY, 'Other 1', at('11:00'))));
 check('a name that is no room has no day', R.roomDay(M, 'Departmental Room', at('11:00')).length === 0
   && R.roomDay(M, 'Nowhere 9', at('11:00')).length === 0);
 check('the same course twice in one stretch is named once',
@@ -316,6 +324,17 @@ check('a busy room is free for 0', R.freeMinutes(row(R.status(DAY, at('11:00')),
 check('nothing else today counts to midnight: 17:00 is 7 h', R.freeMinutes(row(R.status(DAY, at('17:00')), 'Hewlett 200'), at('17:00')) === 420);
 check('a soon row still counts its minutes', (() => { const r = row(R.status(DAY, at('13:10')), 'Hewlett 200');
   return r.state === 'soon' && R.freeMinutes(r, at('13:10')) === 20; })());
+// The clamp, which nothing covered until 2026-12-05. status() can never produce a free row
+// whose `until` has already passed -- it picks `list.find((x) => x.s > now.min)`, strictly
+// later -- so Math.max(0, ...) is unreachable through the page and `Math.max(1, ...)` survived
+// every check here. It is still part of this exported function's contract: freeMinutes takes a
+// ROW, and a caller holding a row from a minute ago must get 0, not a minute that is gone.
+check('a row whose until has already passed is free for 0, not for a negative or a leftover minute',
+  [R.freeMinutes({ state: 'free', until: '11:59' }, at('12:00')),
+    R.freeMinutes({ state: 'free', until: '12:00' }, at('12:00')),
+    R.freeMinutes({ state: 'soon', until: '08:00' }, at('12:00'))].join() === '0,0,0',
+  [R.freeMinutes({ state: 'free', until: '11:59' }, at('12:00')), R.freeMinutes({ state: 'free', until: '12:00' }, at('12:00')),
+    R.freeMinutes({ state: 'soon', until: '08:00' }, at('12:00'))].join());
 
 /* The 10 mutants still surviving are equivalent, and were checked rather than waved
  * through. rank free 0->1 and busy 2->3, and both literals in `24 * 60`, leave the
