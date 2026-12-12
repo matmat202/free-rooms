@@ -75,6 +75,40 @@ check('building glued "rms304/305"', R.building('Li Ka Shing Center, rms304/305'
 check('building alias LATHRO 282', R.building('LATHRO 282') === 'Lathrop');
 check('building "Gates100"', R.building('Gates100') === 'Gates', R.building('Gates100'));
 check('building "Hewlett Teaching Center 200"', R.building('Hewlett Teaching Center 200') === 'Hewlett Teaching Center');
+// building() is six regexes and the cases above exercise each one's happy path only, so every
+// anchor and quantifier in them was unobserved. Three of these inputs are REAL registrar room
+// strings (marked); the rest are the smallest shape that separates a mutant from the original.
+check('building: a comma with no space still starts the room part',
+  R.building('Li Ka Shing Center,rms101/102') === 'Li Ka Shing Center', R.building('Li Ka Shing Center,rms101/102'));  // real
+check('building: a one-digit room number is still a room number',
+  R.building('Li Ka Shing Center, room 3') === 'Li Ka Shing Center', R.building('Li Ka Shing Center, room 3'));
+check('building: "room" must be its own word, not the tail of one',
+  R.building('Mushroom 100') === 'Mushroom', R.building('Mushroom 100'));
+check('building: a parenthesis needs no space before it',
+  R.building('Thornton 102(Annex)') === 'Thornton', R.building('Thornton 102(Annex)'));
+check('building: empty parentheses still come off',
+  R.building('Mitchell Building ()') === 'Mitchell Building', R.building('Mitchell Building ()'));
+check('building: parentheses mid-name stay (only a trailing group is a suffix)',
+  R.building('Encina (West) Hall 100') === 'Encina (West) Hall', R.building('Encina (West) Hall 100'));
+check('building: a bare trailing letter is not a room number',
+  R.building('FISHER CLS (Hopkins)') === 'FISHER CLS', R.building('FISHER CLS (Hopkins)'));  // real
+check('building: a slash pair may end in a letter',
+  R.building('Gates 100/A') === 'Gates', R.building('Gates 100/A'));
+check('building: only the LAST number is the room, not one inside the name',
+  R.building('GSB Class of 1968 101') === 'GSB Class of 1968', R.building('GSB Class of 1968 101'));  // real
+// "160-322" is a building-number room, and the form is anchored: all 406 room strings in the
+// autumn+winter data that contain "NN-" have it at position 0. The trailing dash below is what
+// the current code gives for a hyphenated range -- pinned as it stands, not endorsed.
+check('building: digits-dash is only a building number at the START',
+  R.building('Gates 104-106') === 'Gates 104-', R.building('Gates 104-106'));
+check('isRoom: NOT_A_ROOM is anchored -- "Online" inside a name is a real room',
+  R.isRoom('Encina Online Studio'), R.isRoom('Encina Online Studio'));
+check('isRoom: "^acsr" is anchored -- Acsr inside a name is a real room',
+  R.isRoom('Fisher Acsr Lab'), R.isRoom('Fisher Acsr Lab'));
+check('isRoom: a Gym is a venue even unabbreviated to "Gymnasium"',
+  !R.isRoom('Clark Center Gym'), R.isRoom('Clark Center Gym'));
+check('isRoom: a single Court is a venue too',
+  !R.isRoom('Taube Tennis Court'), R.isRoom('Taube Tennis Court'));
 check('isRoom rejects TBA', !R.isRoom('TBA'));
 check('isRoom rejects the medical school placeholder', !R.isRoom('School of Medicine Room'));
 check('isRoom rejects a gym', !R.isRoom('Roble Gymnasium 114'));
